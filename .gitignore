@@ -1,0 +1,51 @@
+# ---- Node / Frontend ----
+node_modules/
+dist/
+dist-ssr/
+*.local
+.vite/
+frontend/node_modules/
+frontend/dist/
+
+# ---- Python / Backend ----
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# ---- Environment / Secrets ----
+.env
+.env.*
+!.env.example
+*.env
+!*.env.example
+
+# ---- AI / Model artifacts & user datasets ----
+backend/checkpoints/*.pt
+backend/checkpoints/*.pth
+backend/checkpoints/*.onnx
+backend/models/*.pt
+backend/models/*.pth
+backend/models/*.onnx
+backend/data/
+backend/datasets/raw/**
+!backend/datasets/raw/
+!backend/datasets/raw/*/.gitkeep
+!backend/datasets/raw/.gitkeep
+backend/datasets/processed/**
+!backend/datasets/processed/
+!backend/datasets/processed/*/*/.gitkeep
+!backend/datasets/processed/.gitkeep
+*.ckpt
+
+# ---- OS / Editor ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log

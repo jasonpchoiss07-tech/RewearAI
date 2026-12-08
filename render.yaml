@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: rewear-ai-backend
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: https://your-frontend.vercel.app
+      - key: MODEL_PATH
+        value: models/rewear_model.pth
+      - key: DATASET_DIR
+        value: datasets/processed
+      - key: MODEL_BACKBONE
+        value: mobilenet_v2
+      - key: CONFIDENCE_THRESHOLD
+        value: "0.55"
+      - key: MAX_UPLOAD_SIZE
+        value: "5242880"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false

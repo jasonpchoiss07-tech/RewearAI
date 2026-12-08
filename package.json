@@ -1,0 +1,7 @@
+{
+  "name": "rewear-ai",
+  "private": true,
+  "scripts": {
+    "dev": "node dev.mjs"
+  }
+}

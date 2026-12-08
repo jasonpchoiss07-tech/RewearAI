@@ -1,0 +1,42 @@
+{
+  "generated_at_utc": "2026-12-06 08:33:10 UTC",
+  "mode": "raw",
+  "image_size": 224,
+  "total_images_found": 0,
+  "valid_images": 0,
+  "unique_valid_images": 0,
+  "invalid_images_count": 0,
+  "duplicate_images_count": 0,
+  "images_per_class": {
+    "GOOD": 0,
+    "MINOR_DAMAGE": 0,
+    "SEVERE_DAMAGE": 0
+  },
+  "missing_classes": [
+    "GOOD",
+    "MINOR_DAMAGE",
+    "SEVERE_DAMAGE"
+  ],
+  "final_split_counts": {
+    "train": {
+      "GOOD": 0,
+      "MINOR_DAMAGE": 0,
+      "SEVERE_DAMAGE": 0
+    },
+    "validation": {
+      "GOOD": 0,
+      "MINOR_DAMAGE": 0,
+      "SEVERE_DAMAGE": 0
+    },
+    "test": {
+      "GOOD": 0,
+      "MINOR_DAMAGE": 0,
+      "SEVERE_DAMAGE": 0
+    }
+  },
+  "warnings": [
+    "Dataset is currently empty (0 images found). Add your own clothing images following backend/datasets/README.md and re-run preprocessing."
+  ],
+  "invalid_files": [],
+  "duplicate_files": []
+}

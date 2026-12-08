@@ -1,0 +1,88 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-offwhite text-charcoal font-body antialiased;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5 {
+    @apply font-heading;
+  }
+
+  a,
+  button,
+  select,
+  input,
+  textarea {
+    touch-action: manipulation;
+  }
+
+  /* Accessible focus ring across interactive elements */
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    @apply outline-none ring-2 ring-forest ring-offset-2 ring-offset-offwhite;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full px-5 py-2.5
+      text-center font-heading font-semibold transition-all duration-200
+      active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:px-6 sm:py-3;
+  }
+
+  .btn-primary {
+    @apply btn bg-forest text-offwhite hover:bg-forest-dark shadow-soft;
+  }
+
+  .btn-secondary {
+    @apply btn border border-forest/30 bg-transparent text-forest
+      hover:bg-forest/5;
+  }
+
+  .btn-ghost {
+    @apply btn text-charcoal hover:bg-charcoal/5;
+  }
+
+  .card {
+    @apply rounded-2xl bg-white shadow-card;
+  }
+
+  .section {
+    @apply mx-auto w-full max-w-content px-4 sm:px-6 lg:px-8;
+  }
+
+  /* 16px (text-base) on mobile prevents automatic iOS Safari zoom on input focus */
+  .input-field {
+    @apply w-full rounded-xl border border-charcoal/15 bg-white px-3.5 py-3
+      text-base text-charcoal placeholder:text-muted/70 transition
+      focus:border-forest focus:outline-none sm:px-4 sm:text-sm;
+  }
+
+  .input-error {
+    @apply border-recycle/70 focus:border-recycle;
+  }
+}
+
+@layer utilities {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}

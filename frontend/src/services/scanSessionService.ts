@@ -6,8 +6,14 @@ import type {
   ScanSessionRecord,
   ScanSessionStatus,
 } from "../types/scan";
+import type { PreparedScanImage } from "../utils/imageInput";
 
 export const CLOTHING_BUCKET = "clothing-images";
+
+function extractDamagePaths(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((v): v is string => typeof v === "string" && v.trim().length > 0);
+}
 
 function requireClient() {
   if (!supabase) {
@@ -25,14 +31,21 @@ function getFileExtension(file: File): string {
   return "jpg";
 }
 
-/** Resolve short-lived signed URLs for private clothing-images storage paths. */
+/** Resolve short-lived signed URLs for private clothing-images storage paths (full + damage close-ups). */
 async function attachSignedUrls(
-  items: Omit<ScannedClothingItem, "signed_url">[],
+  items: Omit<ScannedClothingItem, "signed_url" | "damage_signed_urls">[],
 ): Promise<ScannedClothingItem[]> {
   if (items.length === 0) return [];
   const client = requireClient();
 
-  const paths = items.map((i) => i.image_path).filter(Boolean);
+  const pathSet = new Set<string>();
+  for (const item of items) {
+    if (item.image_path) pathSet.add(item.image_path);
+    for (const dp of extractDamagePaths(item.damage_image_paths)) {
+      pathSet.add(dp);
+    }
+  }
+  const paths = Array.from(pathSet);
   const urlByPath = new Map<string, string>();
 
   if (paths.length > 0) {
@@ -49,10 +62,17 @@ async function attachSignedUrls(
     }
   }
 
-  return items.map((item) => ({
-    ...item,
-    signed_url: urlByPath.get(item.image_path) ?? item.image_url ?? null,
-  }));
+  return items.map((item) => {
+    const damagePaths = extractDamagePaths(item.damage_image_paths);
+    return {
+      ...item,
+      signed_url: urlByPath.get(item.image_path) ?? item.image_url ?? null,
+      damage_image_paths: damagePaths,
+      damage_signed_urls: damagePaths
+        .map((p) => urlByPath.get(p))
+        .filter((u): u is string => Boolean(u)),
+    };
+  });
 }
 
 async function syncSessionItemCount(
@@ -180,7 +200,10 @@ export async function loadScanSessionWithItems(
   }
 
   const items = await attachSignedUrls(
-    (itemsRes.data ?? []) as Omit<ScannedClothingItem, "signed_url">[],
+    (itemsRes.data ?? []) as Omit<
+      ScannedClothingItem,
+      "signed_url" | "damage_signed_urls"
+    >[],
   );
 
   return {
@@ -220,13 +243,58 @@ export async function uploadClothingImage(
   return objectPath;
 }
 
+/** Upload optional damage close-up photos for a garment into private Supabase Storage. */
+async function uploadDamageDetailImages(
+  userId: string,
+  sessionId: string,
+  damageImages: PreparedScanImage[],
+): Promise<string[]> {
+  if (damageImages.length === 0) return [];
+  const client = requireClient();
+  const uploadedPaths: string[] = [];
+
+  for (const img of damageImages) {
+    const ext = getFileExtension(img.file);
+    const hashKey = img.sha256.slice(0, 16);
+    const objectPath = `${userId}/${sessionId}/damage_${hashKey}.${ext}`;
+
+    const { error } = await client.storage
+      .from(CLOTHING_BUCKET)
+      .upload(objectPath, img.file, {
+        cacheControl: "3600",
+        upsert: true,
+        contentType: img.file.type || "image/jpeg",
+      });
+
+    if (error) {
+      throw new Error(
+        error.message || "Failed to upload damage close-up photo to Supabase Storage.",
+      );
+    }
+    uploadedPaths.push(objectPath);
+  }
+
+  return uploadedPaths;
+}
+
 export interface SaveScannedItemParams {
   userId: string;
   sessionId: string;
   file: File;
   sha256: string;
+  damageImages?: PreparedScanImage[];
   analysisResult: AnalysisResult | null;
   modelUnavailableReason?: string | null;
+}
+
+function isMissingDamageColumnError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  const msg = (error.message || "").toLowerCase();
+  return (
+    error.code === "PGRST204" ||
+    error.code === "42703" ||
+    msg.includes("damage_image_paths")
+  );
 }
 
 /**
@@ -236,13 +304,20 @@ export interface SaveScannedItemParams {
 export async function addScannedItemToSession(
   params: SaveScannedItemParams,
 ): Promise<ScannedClothingItem> {
-  const { userId, sessionId, file, sha256, analysisResult, modelUnavailableReason } =
-    params;
+  const {
+    userId,
+    sessionId,
+    file,
+    sha256,
+    damageImages = [],
+    analysisResult,
+    modelUnavailableReason,
+  } = params;
   const client = requireClient();
 
   const imagePath = await uploadClothingImage(userId, sessionId, file, sha256);
 
-  // Prevent storing duplicate entries for the exact same image inside the same session
+  // Prevent storing duplicate entries for the exact same full-size image inside the same session
   const { data: existing } = await client
     .from("clothing_items")
     .select("id")
@@ -257,6 +332,12 @@ export async function addScannedItemToSession(
     );
   }
 
+  const damageImagePaths = await uploadDamageDetailImages(
+    userId,
+    sessionId,
+    damageImages,
+  );
+
   const predictedCondition: Condition | null = analysisResult
     ? analysisResult.condition
     : null;
@@ -271,23 +352,36 @@ export async function addScannedItemToSession(
     : modelUnavailableReason ||
       "The trained AI classification model is not available yet. Item saved honestly for manual review with no fabricated prediction.";
 
-  const { data, error } = await client
+  const basePayload = {
+    user_id: userId,
+    scan_session_id: sessionId,
+    image_path: imagePath,
+    image_url: null,
+    predicted_condition: predictedCondition,
+    recommended_action: recommendedAction,
+    confidence,
+    probabilities,
+    model_version: modelVersion,
+    explanation,
+    verification_status: "pending",
+  };
+
+  let { data, error } = await client
     .from("clothing_items")
-    .insert({
-      user_id: userId,
-      scan_session_id: sessionId,
-      image_path: imagePath,
-      image_url: null,
-      predicted_condition: predictedCondition,
-      recommended_action: recommendedAction,
-      confidence,
-      probabilities,
-      model_version: modelVersion,
-      explanation,
-      verification_status: "pending",
-    })
+    .insert({ ...basePayload, damage_image_paths: damageImagePaths })
     .select("*")
     .single();
+
+  // Graceful fallback if migration 006 hasn't been applied to Supabase yet
+  if (error && isMissingDamageColumnError(error)) {
+    const fallback = await client
+      .from("clothing_items")
+      .insert(basePayload)
+      .select("*")
+      .single();
+    data = fallback.data;
+    error = fallback.error;
+  }
 
   if (error || !data) {
     throw new Error(
@@ -296,23 +390,30 @@ export async function addScannedItemToSession(
   }
 
   await syncSessionItemCount(userId, sessionId);
-  const [enriched] = await attachSignedUrls([
-    data as Omit<ScannedClothingItem, "signed_url">,
-  ]);
+  const rowWithDamage = {
+    ...(data as Omit<ScannedClothingItem, "signed_url" | "damage_signed_urls">),
+    damage_image_paths:
+      extractDamagePaths((data as Record<string, unknown>).damage_image_paths).length > 0
+        ? extractDamagePaths((data as Record<string, unknown>).damage_image_paths)
+        : damageImagePaths,
+  };
+  const [enriched] = await attachSignedUrls([rowWithDamage]);
   return enriched;
 }
 
 /**
  * Rescan / replace an existing pending clothing item inside a scan session.
- * Cleans up the previous storage object if it changed and is no longer referenced.
+ * Cleans up previous storage objects if they changed and are no longer referenced.
  */
 export async function replaceScannedItem(params: {
   userId: string;
   sessionId: string;
   itemId: string;
   previousImagePath: string;
+  previousDamageImagePaths?: string[];
   file: File;
   sha256: string;
+  damageImages?: PreparedScanImage[];
   analysisResult: AnalysisResult | null;
   modelUnavailableReason?: string | null;
 }): Promise<ScannedClothingItem> {
@@ -321,14 +422,21 @@ export async function replaceScannedItem(params: {
     sessionId,
     itemId,
     previousImagePath,
+    previousDamageImagePaths = [],
     file,
     sha256,
+    damageImages = [],
     analysisResult,
     modelUnavailableReason,
   } = params;
   const client = requireClient();
 
   const newImagePath = await uploadClothingImage(userId, sessionId, file, sha256);
+  const newDamagePaths = await uploadDamageDetailImages(
+    userId,
+    sessionId,
+    damageImages,
+  );
 
   const predictedCondition: Condition | null = analysisResult
     ? analysisResult.condition
@@ -344,22 +452,37 @@ export async function replaceScannedItem(params: {
     : modelUnavailableReason ||
       "The trained AI classification model is not available yet. Item saved honestly for manual review with no fabricated prediction.";
 
-  const { data, error } = await client
+  const baseUpdate = {
+    image_path: newImagePath,
+    predicted_condition: predictedCondition,
+    recommended_action: recommendedAction,
+    confidence,
+    probabilities,
+    model_version: modelVersion,
+    explanation,
+  };
+
+  let { data, error } = await client
     .from("clothing_items")
-    .update({
-      image_path: newImagePath,
-      predicted_condition: predictedCondition,
-      recommended_action: recommendedAction,
-      confidence,
-      probabilities,
-      model_version: modelVersion,
-      explanation,
-    })
+    .update({ ...baseUpdate, damage_image_paths: newDamagePaths })
     .eq("id", itemId)
     .eq("user_id", userId)
     .eq("scan_session_id", sessionId)
     .select("*")
     .single();
+
+  if (error && isMissingDamageColumnError(error)) {
+    const fallback = await client
+      .from("clothing_items")
+      .update(baseUpdate)
+      .eq("id", itemId)
+      .eq("user_id", userId)
+      .eq("scan_session_id", sessionId)
+      .select("*")
+      .single();
+    data = fallback.data;
+    error = fallback.error;
+  }
 
   if (error || !data) {
     throw new Error(
@@ -370,10 +493,21 @@ export async function replaceScannedItem(params: {
   if (previousImagePath && previousImagePath !== newImagePath) {
     await removeUnusedStorageFile(userId, previousImagePath);
   }
+  const newDamageSet = new Set(newDamagePaths);
+  for (const oldPath of previousDamageImagePaths) {
+    if (oldPath && !newDamageSet.has(oldPath)) {
+      await client.storage.from(CLOTHING_BUCKET).remove([oldPath]);
+    }
+  }
 
-  const [enriched] = await attachSignedUrls([
-    data as Omit<ScannedClothingItem, "signed_url">,
-  ]);
+  const rowWithDamage = {
+    ...(data as Omit<ScannedClothingItem, "signed_url" | "damage_signed_urls">),
+    damage_image_paths:
+      extractDamagePaths((data as Record<string, unknown>).damage_image_paths).length > 0
+        ? extractDamagePaths((data as Record<string, unknown>).damage_image_paths)
+        : newDamagePaths,
+  };
+  const [enriched] = await attachSignedUrls([rowWithDamage]);
   return enriched;
 }
 
@@ -398,6 +532,7 @@ export async function removeScannedItem(
   sessionId: string,
   itemId: string,
   imagePath: string,
+  damageImagePaths: string[] = [],
 ): Promise<void> {
   const client = requireClient();
   const { error } = await client
@@ -413,6 +548,9 @@ export async function removeScannedItem(
 
   if (imagePath) {
     await removeUnusedStorageFile(userId, imagePath);
+  }
+  if (damageImagePaths.length > 0) {
+    await client.storage.from(CLOTHING_BUCKET).remove(damageImagePaths);
   }
   await syncSessionItemCount(userId, sessionId);
 }

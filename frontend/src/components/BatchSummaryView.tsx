@@ -596,6 +596,21 @@ export default function BatchSummaryView({
                             {isSelected ? "Selected" : "Select"}
                           </button>
                         )}
+                        {(item.damage_signed_urls?.length ??
+                          item.damage_image_paths?.length ??
+                          0) > 0 && (
+                          <span className="absolute bottom-2 right-2 rounded-full bg-charcoal/80 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                            +
+                            {item.damage_signed_urls?.length ||
+                              item.damage_image_paths?.length}{" "}
+                            damage close-up
+                            {(item.damage_signed_urls?.length ||
+                              item.damage_image_paths?.length ||
+                              0) > 1
+                              ? "s"
+                              : ""}
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex flex-1 flex-col p-4">
@@ -708,11 +723,41 @@ export default function BatchSummaryView({
               <div className="mt-4 flex justify-center rounded-xl bg-charcoal/5 p-3">
                 <img
                   src={selectedItem.signed_url}
-                  alt="Scanned clothing detail"
+                  alt="Scanned clothing full-size view"
                   className="max-h-72 w-auto rounded-lg object-contain"
                 />
               </div>
             )}
+
+            {selectedItem.damage_signed_urls &&
+              selectedItem.damage_signed_urls.length > 0 && (
+                <div className="mt-4">
+                  <h4 className="font-heading text-xs font-bold uppercase tracking-wider text-charcoal">
+                    Damage Close-Up Photos (
+                    {selectedItem.damage_signed_urls.length})
+                  </h4>
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    {selectedItem.damage_signed_urls.map((url, idx) => (
+                      <a
+                        key={url}
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="group relative aspect-square overflow-hidden rounded-lg border border-charcoal/10 bg-charcoal/5"
+                      >
+                        <img
+                          src={url}
+                          alt={`Damage detail #${idx + 1}`}
+                          className="h-full w-full object-cover transition group-hover:scale-105"
+                        />
+                        <span className="absolute left-1 top-1 rounded bg-charcoal/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                          #{idx + 1}
+                        </span>
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
 
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <CategoryBadge

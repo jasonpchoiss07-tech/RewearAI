@@ -192,39 +192,52 @@ class AIService:
 
     # ---- inference ----------------------------------------------------------
     def predict(self, image: Image.Image) -> dict:
-        """Run real inference. Returns raw condition + probabilities.
+        """Run real inference on a single image. Returns raw condition + probabilities.
 
         Raises ModelUnavailableError if no usable checkpoint exists.
         The recommendation mapping and uncertainty decision happen in the
         recommendation service, keeping classification and recommendation
         separate.
         """
+        return self.predict_batch([image])[0]
+
+    def predict_batch(self, images: list[Image.Image]) -> list[dict]:
+        """Run real batched inference on one or more PIL RGB images.
+
+        Raises ModelUnavailableError if no usable checkpoint exists.
+        """
+        if not images:
+            return []
+
         self._ensure_loaded()
 
         import torch
 
         from app.services.image_service import preprocess
 
-        batch = preprocess(image).to(self._device)
+        batch = torch.cat([preprocess(img) for img in images], dim=0).to(self._device)
         with torch.no_grad():
             logits = self._model(batch)
-            probs = torch.softmax(logits, dim=1).squeeze(0)
+            probs_batch = torch.softmax(logits, dim=1)
 
-        prob_values = probs.tolist()
-        probabilities = {
-            cls.value: float(prob_values[i]) for i, cls in enumerate(CLASS_ORDER)
-        }
-
-        top_index = int(torch.argmax(probs).item())
-        predicted = CLASS_ORDER[top_index]
-        confidence = float(prob_values[top_index])
-
-        return {
-            "raw_condition": predicted,
-            "confidence": confidence,
-            "probabilities": probabilities,
-            "model_version": self._model_version,
-        }
+        results: list[dict] = []
+        for row in probs_batch:
+            prob_values = row.tolist()
+            probabilities = {
+                cls.value: float(prob_values[i]) for i, cls in enumerate(CLASS_ORDER)
+            }
+            top_index = int(torch.argmax(row).item())
+            predicted = CLASS_ORDER[top_index]
+            confidence = float(prob_values[top_index])
+            results.append(
+                {
+                    "raw_condition": predicted,
+                    "confidence": confidence,
+                    "probabilities": probabilities,
+                    "model_version": self._model_version,
+                }
+            )
+        return results
 
 
 _service: AIService | None = None

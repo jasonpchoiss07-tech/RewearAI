@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   AlertCircle,
@@ -16,6 +16,10 @@ import {
 import BatchSummaryView from "../components/BatchSummaryView";
 import CameraCaptureInput from "../components/CameraCaptureInput";
 import CategoryBadge from "../components/CategoryBadge";
+import DamageDetailPhotosInput, {
+  MAX_DAMAGE_DETAIL_PHOTOS,
+  type DamagePhotoItem,
+} from "../components/DamageDetailPhotosInput";
 import { useAuth } from "../context/AuthContext";
 import { analyzeImage, ApiRequestError, getModelInfo } from "../services/api";
 import {
@@ -67,6 +71,10 @@ export default function ScanClothesPage() {
     null,
   );
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [damagePhotos, setDamagePhotos] = useState<DamagePhotoItem[]>([]);
+  const damagePhotosRef = useRef<DamagePhotoItem[]>([]);
+  damagePhotosRef.current = damagePhotos;
+
   const [rescanTarget, setRescanTarget] = useState<ScannedClothingItem | null>(
     null,
   );
@@ -79,12 +87,59 @@ export default function ScanClothesPage() {
     string | null
   >(null);
 
+  const clearDamagePhotos = useCallback(() => {
+    setDamagePhotos((prev) => {
+      for (const item of prev) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+      return [];
+    });
+  }, []);
+
   const clearCurrentCapture = useCallback(() => {
     setPreparedImage(null);
     setPendingManualReviewNotice(null);
     setPreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
+    });
+    clearDamagePhotos();
+  }, [clearDamagePhotos]);
+
+  const handleAddDamagePhotos = useCallback(
+    (preparedList: PreparedScanImage[]) => {
+      if (preparedList.length === 0) return;
+      setErrorMessage(null);
+      setPendingManualReviewNotice(null);
+      setDamagePhotos((prev) => {
+        const remaining = MAX_DAMAGE_DETAIL_PHOTOS - prev.length;
+        if (remaining <= 0) return prev;
+        const existingHashes = new Set(prev.map((p) => p.sha256));
+        const nextItems: DamagePhotoItem[] = [];
+        for (const prepared of preparedList) {
+          if (nextItems.length >= remaining) break;
+          if (existingHashes.has(prepared.sha256)) continue;
+          existingHashes.add(prepared.sha256);
+          nextItems.push({
+            id: `${prepared.sha256.slice(0, 12)}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            file: prepared.file,
+            previewUrl: URL.createObjectURL(prepared.file),
+            sha256: prepared.sha256,
+            convertedFromHeic: prepared.convertedFromHeic,
+          });
+        }
+        return nextItems.length > 0 ? [...prev, ...nextItems] : prev;
+      });
+    },
+    [],
+  );
+
+  const handleRemoveDamagePhoto = useCallback((id: string) => {
+    setPendingManualReviewNotice(null);
+    setDamagePhotos((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((p) => p.id !== id);
     });
   }, []);
 
@@ -93,6 +148,14 @@ export default function ScanClothesPage() {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
   }, [previewUrl]);
+
+  useEffect(() => {
+    return () => {
+      for (const item of damagePhotosRef.current) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+    };
+  }, []);
 
   // Fetch AI model readiness once on mount (reuses existing GET /api/model-info)
   useEffect(() => {
@@ -177,6 +240,13 @@ export default function ScanClothesPage() {
   ) => {
     if (!user || !activeSession || !preparedImage) return;
 
+    const preparedDamageImages: PreparedScanImage[] = damagePhotos.map((p) => ({
+      file: p.file,
+      convertedFromHeic: p.convertedFromHeic,
+      originalName: p.file.name,
+      sha256: p.sha256,
+    }));
+
     let saved: ScannedClothingItem;
     if (rescanTarget) {
       saved = await replaceScannedItem({
@@ -184,8 +254,10 @@ export default function ScanClothesPage() {
         sessionId: activeSession.id,
         itemId: rescanTarget.id,
         previousImagePath: rescanTarget.image_path,
+        previousDamageImagePaths: rescanTarget.damage_image_paths,
         file: preparedImage.file,
         sha256: preparedImage.sha256,
+        damageImages: preparedDamageImages,
         analysisResult,
         modelUnavailableReason: unavailableDetail,
       });
@@ -197,6 +269,7 @@ export default function ScanClothesPage() {
         sessionId: activeSession.id,
         file: preparedImage.file,
         sha256: preparedImage.sha256,
+        damageImages: preparedDamageImages,
         analysisResult,
         modelUnavailableReason: unavailableDetail,
       });
@@ -214,7 +287,9 @@ export default function ScanClothesPage() {
 
   const handleAnalyzeAndAdd = async () => {
     if (!preparedImage || !user || !activeSession) {
-      setErrorMessage("Please take or select a clothing photo first.");
+      setErrorMessage(
+        "Please take or select the required full-size clothing photo first.",
+      );
       return;
     }
 
@@ -224,8 +299,11 @@ export default function ScanClothesPage() {
     setLastScannedItem(null);
 
     try {
-      // Reuse existing POST /api/analyze endpoint — never fabricate predictions
-      const result = await analyzeImage(preparedImage.file);
+      // Reuse POST /api/analyze with required full-size photo + optional damage close-ups
+      const result = await analyzeImage(
+        preparedImage.file,
+        damagePhotos.map((p) => p.file),
+      );
       await persistItem(result);
     } catch (err) {
       if (err instanceof ApiRequestError) {
@@ -273,7 +351,13 @@ export default function ScanClothesPage() {
     setBusyItemId(item.id);
     setErrorMessage(null);
     try {
-      await removeScannedItem(user.id, activeSession.id, item.id, item.image_path);
+      await removeScannedItem(
+        user.id,
+        activeSession.id,
+        item.id,
+        item.image_path,
+        item.damage_image_paths,
+      );
       setItems((prev) => prev.filter((it) => it.id !== item.id));
       if (lastScannedItem?.id === item.id) setLastScannedItem(null);
       if (rescanTarget?.id === item.id) setRescanTarget(null);
@@ -556,14 +640,35 @@ export default function ScanClothesPage() {
                   ) : null}
                 </div>
 
-                {/* Camera & Gallery Input */}
+                {/* Step 1: Required Full-Size Camera & Gallery Input */}
                 <div className="mt-5">
+                  <div className="mb-2.5 flex flex-wrap items-center gap-2">
+                    <h2 className="font-heading text-sm font-bold text-charcoal">
+                      1. Full-Size Clothing Photo
+                    </h2>
+                    <span className="rounded-full bg-forest/10 px-2.5 py-0.5 text-[11px] font-semibold text-forest">
+                      Required &middot; 1 photo
+                    </span>
+                  </div>
                   <CameraCaptureInput
                     preparedImage={preparedImage}
                     previewUrl={previewUrl}
                     disabled={isProcessing}
                     onImageReady={handleImageReady}
                     onImageClear={clearCurrentCapture}
+                    onError={(msg) => setErrorMessage(msg)}
+                  />
+                </div>
+
+                {/* Step 2: Optional Repeatable Damage Detail Close-Up Photos */}
+                <div className="mt-4">
+                  <DamageDetailPhotosInput
+                    hasFullPhoto={Boolean(preparedImage)}
+                    photos={damagePhotos}
+                    disabled={isProcessing}
+                    onAddPhotos={handleAddDamagePhotos}
+                    onRemovePhoto={handleRemoveDamagePhoto}
+                    onClearAll={clearDamagePhotos}
                     onError={(msg) => setErrorMessage(msg)}
                   />
                 </div>
@@ -654,8 +759,12 @@ export default function ScanClothesPage() {
                       <>
                         <Sparkles className="h-4 w-4" aria-hidden="true" />
                         {rescanTarget
-                          ? "Analyze & Replace Item"
-                          : "Analyze & Add to Session"}
+                          ? damagePhotos.length > 0
+                            ? `Analyze & Replace (${1 + damagePhotos.length} Photos)`
+                            : "Analyze & Replace Item"
+                          : damagePhotos.length > 0
+                            ? `Analyze & Add (${1 + damagePhotos.length} Photos)`
+                            : "Analyze & Add to Session"}
                       </>
                     )}
                   </button>
@@ -762,6 +871,14 @@ export default function ScanClothesPage() {
                                     "NEEDS_MANUAL_REVIEW"
                                   }
                                 />
+                                {(item.damage_image_paths?.length ?? 0) > 0 && (
+                                  <span className="rounded-full bg-repair/15 px-2 py-0.5 text-[10px] font-semibold text-repair">
+                                    +{item.damage_image_paths?.length} close-up
+                                    {(item.damage_image_paths?.length ?? 0) > 1
+                                      ? "s"
+                                      : ""}
+                                  </span>
+                                )}
                               </div>
                               {item.confidence !== null && (
                                 <p className="mt-1 text-[11px] font-medium text-forest">

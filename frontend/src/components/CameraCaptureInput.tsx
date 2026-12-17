@@ -126,10 +126,10 @@ export default function CameraCaptureInput({
                 <Camera className="h-7 w-7" aria-hidden="true" />
               </span>
               <p className="mt-4 font-heading text-base font-bold text-charcoal">
-                Capture or Choose One Clothing Item
+                Capture or Choose 1 Full-Size Clothing Photo
               </p>
               <p className="mt-1.5 max-w-md text-xs leading-relaxed text-muted sm:text-sm">
-                Each photo must show <strong>one clothing item only</strong>.
+                Show the <strong>entire clothing item</strong> clearly first.
                 Supports JPG, JPEG, PNG, WEBP, HEIC, and HEIF (auto-converted to
                 JPEG, max 5 MB).
               </p>

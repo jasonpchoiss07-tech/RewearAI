@@ -1,4 +1,4 @@
-"""Analysis router: image upload -> inference -> recommendation."""
+"""Analysis router: full-size + optional damage close-up image upload -> inference -> recommendation."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, UploadFile
@@ -8,7 +8,8 @@ from app.constants import CLASS_ORDER
 from app.dependencies import ai_service_dep, settings_dep
 from app.schemas.analysis import AnalysisResult, ModelInfo
 from app.services.ai_service import AIService
-from app.services.recommendation_service import recommend
+from app.services.recommendation_service import recommend_multi
+from app.utils.errors import ReWearError, TooManyFilesError
 from app.utils.validation import validate_upload
 
 router = APIRouter(prefix="/api", tags=["analysis"])
@@ -37,27 +38,66 @@ def model_info(
 
 @router.post("/analyze", response_model=AnalysisResult)
 async def analyze(
-    file: UploadFile = File(...),
+    file: UploadFile = File(
+        ...,
+        description="Required full-size photo of the clothing item.",
+    ),
+    damage_files: list[UploadFile] | None = File(
+        default=None,
+        description="Optional repeatable close-up photos of damage (holes, tears, stains, scuffs).",
+    ),
     ai: AIService = Depends(ai_service_dep),
     settings: Settings = Depends(settings_dep),
 ) -> AnalysisResult:
-    """Validate an uploaded clothing image and run real model inference.
+    """Validate uploaded clothing image(s) and run real model inference.
 
+    Always requires 1 full-size garment photo (`file`) and optionally accepts
+    0..N damage close-up photos (`damage_files`) for more detailed accuracy.
     Raises ModelUnavailableError (503) when no trained checkpoint exists —
     the backend never fabricates a prediction.
     """
-    raw = await file.read()
+    raw_full = await file.read()
 
-    # Decode + validate (raises ReWearError subclasses -> handled globally).
-    image = validate_upload(raw, file.content_type, settings.max_upload_size)
+    # Decode + validate required full-size garment photo.
+    full_image = validate_upload(raw_full, file.content_type, settings.max_upload_size)
+
+    # Decode + validate optional damage close-up photos if provided.
+    damage_uploads = damage_files or []
+    if len(damage_uploads) > settings.max_damage_photos:
+        raise TooManyFilesError(
+            f"You can upload at most {settings.max_damage_photos} damage close-up photos per clothing item."
+        )
+
+    damage_images = []
+    damage_filenames: list[str | None] = []
+    for idx, detail_file in enumerate(damage_uploads, start=1):
+        raw_detail = await detail_file.read()
+        try:
+            decoded = validate_upload(
+                raw_detail, detail_file.content_type, settings.max_upload_size
+            )
+        except ReWearError as exc:
+            raise type(exc)(
+                f"Damage close-up photo #{idx}: {exc.message}",
+                details=exc.details,
+            ) from exc
+        damage_images.append(decoded)
+        damage_filenames.append(detail_file.filename)
 
     # Real inference only. ModelUnavailableError bubbles up if not ready.
-    prediction = ai.predict(image)
+    if damage_images:
+        predictions = ai.predict_batch([full_image, *damage_images])
+        full_pred = predictions[0]
+        damage_preds = predictions[1:]
+    else:
+        full_pred = ai.predict(full_image)
+        damage_preds = []
 
-    return recommend(
-        raw_condition=prediction["raw_condition"],
-        confidence=prediction["confidence"],
-        probabilities=prediction["probabilities"],
+    return recommend_multi(
+        full_prediction=full_pred,
+        damage_predictions=damage_preds,
         confidence_threshold=settings.confidence_threshold,
-        model_version=prediction["model_version"],
+        model_version=full_pred["model_version"],
+        full_filename=file.filename,
+        damage_filenames=damage_filenames,
     )

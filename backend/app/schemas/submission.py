@@ -69,6 +69,8 @@ class SubmissionClothingItemResponse(BaseModel):
     submission_id: str | None = None
     image_path: str
     signed_url: str | None = None
+    damage_image_paths: list[str] = Field(default_factory=list)
+    damage_signed_urls: list[str] = Field(default_factory=list)
     predicted_condition: str | None = None
     recommended_action: str | None = None
     confidence: float | None = None

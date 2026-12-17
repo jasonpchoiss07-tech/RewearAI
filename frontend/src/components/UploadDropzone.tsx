@@ -124,11 +124,11 @@ export default function UploadDropzone({
             <Upload className="h-6 w-6 sm:h-7 sm:w-7" aria-hidden="true" />
           </span>
           <p className="mt-4 font-heading text-base font-semibold text-charcoal">
-            Upload or take a photo of your clothing item
+            Upload or take a full-size photo of your clothing item
           </p>
           <p className="mt-1.5 text-xs text-muted sm:text-sm">
-            Supports JPG, JPEG, PNG, or WEBP &middot; Max 5 MB &middot; One item
-            per submission
+            Show the whole garment clearly &middot; JPG, JPEG, PNG, or WEBP
+            &middot; Max 5 MB
           </p>
           <div className="mt-5 flex w-full flex-col justify-center gap-2.5 sm:w-auto sm:flex-row sm:gap-3">
             <button

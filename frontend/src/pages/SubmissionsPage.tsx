@@ -212,7 +212,7 @@ export default function SubmissionsPage() {
                         key={item.id}
                         className="flex flex-col overflow-hidden rounded-xl border border-charcoal/10 bg-white"
                       >
-                        <div className="aspect-[4/3] bg-charcoal/5">
+                        <div className="relative aspect-[4/3] bg-charcoal/5">
                           {item.signed_url ? (
                             <img
                               src={item.signed_url}
@@ -224,7 +224,36 @@ export default function SubmissionsPage() {
                               Image unavailable
                             </div>
                           )}
+                          {(item.damage_signed_urls?.length ?? 0) > 0 && (
+                            <span className="absolute bottom-2 right-2 rounded-full bg-charcoal/80 px-2 py-0.5 text-[10px] font-semibold text-white">
+                              +{item.damage_signed_urls?.length} close-up
+                              {(item.damage_signed_urls?.length ?? 0) > 1
+                                ? "s"
+                                : ""}
+                            </span>
+                          )}
                         </div>
+                        {item.damage_signed_urls &&
+                          item.damage_signed_urls.length > 0 && (
+                            <div className="flex gap-1.5 overflow-x-auto border-t border-charcoal/10 bg-offwhite/60 px-2.5 py-2">
+                              {item.damage_signed_urls.map((url, idx) => (
+                                <a
+                                  key={url}
+                                  href={url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  title={`Open damage close-up #${idx + 1}`}
+                                  className="h-11 w-11 shrink-0 overflow-hidden rounded-md border border-charcoal/15 bg-white"
+                                >
+                                  <img
+                                    src={url}
+                                    alt={`Damage detail #${idx + 1}`}
+                                    className="h-full w-full object-cover"
+                                  />
+                                </a>
+                              ))}
+                            </div>
+                          )}
                         <div className="flex flex-1 flex-col p-3.5">
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
                             <CategoryBadge category={actionKey} />

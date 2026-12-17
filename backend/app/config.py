@@ -39,6 +39,7 @@ class Settings(BaseSettings):
 
     # Uploads
     max_upload_size: int = 5 * 1024 * 1024  # 5 MB
+    max_damage_photos: int = 10
 
     # Points rule (configurable; awarded ONLY server-side once per verified item)
     points_per_verified_item: int = 10

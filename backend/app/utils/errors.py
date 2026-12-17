@@ -38,6 +38,11 @@ class EmptyUploadError(ReWearError):
     code = "empty_upload"
 
 
+class TooManyFilesError(ReWearError):
+    status_code = 400
+    code = "too_many_files"
+
+
 class ModelUnavailableError(ReWearError):
     status_code = 503
     code = "model_unavailable"

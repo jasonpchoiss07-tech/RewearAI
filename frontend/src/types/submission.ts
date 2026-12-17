@@ -27,6 +27,8 @@ export interface SubmissionClothingItem {
   submission_id: string | null;
   image_path: string;
   signed_url: string | null;
+  damage_image_paths?: string[];
+  damage_signed_urls?: string[];
   predicted_condition: Condition | null;
   recommended_action: Category | null;
   confidence: number | null;

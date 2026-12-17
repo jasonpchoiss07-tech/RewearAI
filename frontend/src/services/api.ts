@@ -1,8 +1,8 @@
 import type { AnalysisResult, ModelInfo } from "../types/analysis";
 
-const BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") ||
-  "http://localhost:8000";
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "")
+  .trim()
+  .replace(/\/$/, "");
 
 /** Error thrown by API calls, carrying a safe, user-facing message. */
 export class ApiRequestError extends Error {
@@ -48,10 +48,18 @@ async function parseError(res: Response): Promise<ApiRequestError> {
   return new ApiRequestError(message, code, res.status, details);
 }
 
-/** Analyze a clothing image. Never returns fabricated data — errors surface. */
-export async function analyzeImage(file: File): Promise<AnalysisResult> {
+/** Analyze a clothing item (1 required full-size photo + optional repeatable damage close-ups).
+ * Never returns fabricated data — errors surface cleanly.
+ */
+export async function analyzeImage(
+  file: File,
+  damageFiles: File[] = [],
+): Promise<AnalysisResult> {
   const form = new FormData();
   form.append("file", file);
+  for (const detailFile of damageFiles) {
+    form.append("damage_files", detailFile);
+  }
 
   let res: Response;
   try {

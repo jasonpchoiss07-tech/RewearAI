@@ -1,6 +1,8 @@
 """Pydantic schemas for the analysis API."""
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from app.constants import Category, Condition, ModelReadinessState, ModelStatus
@@ -12,6 +14,17 @@ class Probabilities(BaseModel):
     GOOD: float = Field(ge=0.0, le=1.0)
     MINOR_DAMAGE: float = Field(ge=0.0, le=1.0)
     SEVERE_DAMAGE: float = Field(ge=0.0, le=1.0)
+
+
+class PhotoAssessment(BaseModel):
+    """Per-photo model output when one full-size photo and optional damage close-ups are analyzed."""
+
+    role: Literal["full", "damage_detail"]
+    index: int = Field(ge=0)
+    filename: str | None = None
+    condition: Condition
+    confidence: float = Field(ge=0.0, le=1.0)
+    probabilities: Probabilities
 
 
 class AnalysisResult(BaseModel):
@@ -35,6 +48,9 @@ class AnalysisResult(BaseModel):
         "Regardless of the analysis result, ReWear AI accepts your clothing."
     )
     is_uncertain: bool = False
+    photos_analyzed: int = Field(default=1, ge=1)
+    damage_photos_count: int = Field(default=0, ge=0)
+    photo_assessments: list[PhotoAssessment] = Field(default_factory=list)
 
 
 class ModelInfo(BaseModel):

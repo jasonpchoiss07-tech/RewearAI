@@ -22,6 +22,10 @@ export interface ScannedClothingItem {
   image_url: string | null;
   /** Signed temporary URL resolved from private `clothing-images` bucket. */
   signed_url: string | null;
+  /** Optional storage paths for close-up damage photos (holes, tears, stains). */
+  damage_image_paths?: string[];
+  /** Signed temporary URLs for optional close-up damage photos. */
+  damage_signed_urls?: string[];
   predicted_condition: Condition | null;
   recommended_action: Category | null;
   confidence: number | null;

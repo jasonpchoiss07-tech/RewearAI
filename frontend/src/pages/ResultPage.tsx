@@ -31,6 +31,7 @@ export default function ResultPage() {
     hasPickupInfo,
     imageFile,
     imagePreviewUrl,
+    damagePhotos,
     analysisResult,
     modelUnavailableNotice,
     resetSubmission,
@@ -157,19 +158,22 @@ export default function ResultPage() {
 
         {/* Main 2-column result grid */}
         <div className="mt-6 grid gap-6 lg:grid-cols-12">
-          {/* Left: Uploaded clothing image */}
-          <div className="lg:col-span-5">
+          {/* Left: Uploaded clothing photos (full-size + optional damage close-ups) */}
+          <div className="space-y-4 lg:col-span-5">
             <div className="card overflow-hidden border border-charcoal/10">
-              <div className="border-b border-charcoal/10 px-5 py-3.5">
+              <div className="flex items-center justify-between gap-2 border-b border-charcoal/10 px-5 py-3.5">
                 <h2 className="font-heading text-sm font-bold text-charcoal">
-                  Uploaded Clothing Photo
+                  Full-Size Clothing Photo
                 </h2>
+                <span className="rounded-full bg-forest/10 px-2.5 py-0.5 text-[11px] font-semibold text-forest">
+                  Full View
+                </span>
               </div>
               <div className="flex items-center justify-center bg-charcoal/5 p-4 sm:p-5">
                 {imagePreviewUrl && (
                   <img
                     src={imagePreviewUrl}
-                    alt="Submitted clothing item"
+                    alt="Submitted full-size clothing item"
                     className="max-h-72 w-auto max-w-full rounded-xl object-contain sm:max-h-96"
                   />
                 )}
@@ -180,6 +184,42 @@ export default function ResultPage() {
                 </div>
               )}
             </div>
+
+            {damagePhotos.length > 0 && (
+              <div className="card overflow-hidden border border-charcoal/10">
+                <div className="flex items-center justify-between gap-2 border-b border-charcoal/10 px-5 py-3.5">
+                  <h2 className="font-heading text-sm font-bold text-charcoal">
+                    Damage Close-Up Photos
+                  </h2>
+                  <span className="rounded-full bg-repair/15 px-2.5 py-0.5 text-[11px] font-semibold text-repair">
+                    {damagePhotos.length}{" "}
+                    {damagePhotos.length === 1 ? "detail" : "details"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-3 p-4">
+                  {damagePhotos.map((photo, idx) => (
+                    <div
+                      key={photo.id}
+                      className="overflow-hidden rounded-xl border border-charcoal/10 bg-offwhite/50"
+                    >
+                      <div className="relative aspect-square bg-charcoal/5">
+                        <img
+                          src={photo.previewUrl}
+                          alt={`Damage close-up #${idx + 1}`}
+                          className="h-full w-full object-cover"
+                        />
+                        <span className="absolute left-1.5 top-1.5 rounded-full bg-charcoal/80 px-2 py-0.5 text-[10px] font-semibold text-white">
+                          Detail #{idx + 1}
+                        </span>
+                      </div>
+                      <p className="truncate px-2.5 py-1.5 text-[11px] text-muted">
+                        {photo.file.name}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right: Classification details + pickup summary */}
@@ -251,6 +291,40 @@ export default function ResultPage() {
                     <p className="mt-1.5 text-sm leading-relaxed text-muted">
                       {analysisResult.explanation}
                     </p>
+
+                    {analysisResult.photo_assessments &&
+                      analysisResult.photo_assessments.length > 1 && (
+                        <div className="mt-4 rounded-xl bg-offwhite/70 p-4">
+                          <h4 className="font-heading text-xs font-bold uppercase tracking-wider text-charcoal">
+                            Per-Photo Assessment Breakdown (
+                            {analysisResult.photo_assessments.length} Photos)
+                          </h4>
+                          <ul className="mt-2.5 space-y-2">
+                            {analysisResult.photo_assessments.map((pa) => (
+                              <li
+                                key={`${pa.role}-${pa.index}`}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs"
+                              >
+                                <span className="font-medium text-charcoal">
+                                  {pa.role === "full"
+                                    ? "Full-Size Photo"
+                                    : `Damage Close-Up #${pa.index}`}
+                                  {pa.filename ? (
+                                    <span className="ml-1.5 text-[11px] font-normal text-muted">
+                                      ({pa.filename})
+                                    </span>
+                                  ) : null}
+                                </span>
+                                <span className="font-semibold text-forest">
+                                  {conditionDisplay[pa.condition]} &middot;{" "}
+                                  {(pa.confidence * 100).toFixed(0)}%
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
                     {analysisResult.model_version && (
                       <p className="mt-2 text-xs text-muted">
                         Model version: {analysisResult.model_version}

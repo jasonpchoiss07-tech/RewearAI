@@ -9,6 +9,7 @@ import {
   Sparkles,
   UserCheck,
 } from "lucide-react";
+import DamageDetailPhotosInput from "../components/DamageDetailPhotosInput";
 import StepIndicator from "../components/StepIndicator";
 import UploadDropzone from "../components/UploadDropzone";
 import { useSubmission } from "../context/SubmissionContext";
@@ -18,6 +19,7 @@ import {
   getModelInfo,
 } from "../services/api";
 import type { ModelInfo, ModelReadinessState } from "../types/analysis";
+import type { PreparedScanImage } from "../utils/imageInput";
 
 const READINESS_HEADINGS: Record<ModelReadinessState, string> = {
   ready: "AI Model Ready",
@@ -35,6 +37,10 @@ export default function AnalyzePage() {
     imageFile,
     imagePreviewUrl,
     setImageFile,
+    damagePhotos,
+    addDamagePhotos,
+    removeDamagePhoto,
+    clearDamagePhotos,
     clearImage,
     setAnalysisResult,
     modelUnavailableNotice,
@@ -73,9 +79,17 @@ export default function AnalyzePage() {
     clearImage();
   };
 
+  const handleAddDamagePhotos = (prepared: PreparedScanImage[]) => {
+    setErrorMessage(null);
+    setModelUnavailableNotice(null);
+    addDamagePhotos(prepared);
+  };
+
   const handleAnalyze = async () => {
     if (!imageFile) {
-      setErrorMessage("Please upload a clothing photo before starting analysis.");
+      setErrorMessage(
+        "Please upload the required full-size clothing photo before starting analysis.",
+      );
       return;
     }
 
@@ -84,7 +98,10 @@ export default function AnalyzePage() {
     setModelUnavailableNotice(null);
 
     try {
-      const result = await analyzeImage(imageFile);
+      const result = await analyzeImage(
+        imageFile,
+        damagePhotos.map((p) => p.file),
+      );
       setAnalysisResult(result);
       navigate("/result");
     } catch (err) {
@@ -118,8 +135,10 @@ export default function AnalyzePage() {
             Upload &amp; Analyze Your Clothing
           </h1>
           <p className="mt-2.5 text-xs leading-relaxed text-muted sm:mt-3 sm:text-base">
-            Upload one photo of a single clothing item in good lighting. Every
-            garment is accepted for assessment regardless of its condition.
+            Upload <strong>1 full-size photo</strong> of your garment
+            (required), then optionally add close-up photos of any holes, tears,
+            stains, or scuffs for more detailed accuracy. Every garment is
+            accepted regardless of its condition.
           </p>
         </div>
 
@@ -234,6 +253,24 @@ export default function AnalyzePage() {
 
         {/* Main upload card */}
         <div className="card mt-5 border border-charcoal/10 p-4 sm:mt-6 sm:p-8">
+          {/* Section 1: Required full-size garment photo */}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-heading text-sm font-bold text-charcoal sm:text-base">
+                  1. Full-Size Clothing Photo
+                </h2>
+                <span className="rounded-full bg-forest/10 px-2.5 py-0.5 text-[11px] font-semibold text-forest">
+                  Required &middot; 1 photo
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-muted">
+                Capture the entire garment clearly in good lighting before
+                adding optional damage close-ups.
+              </p>
+            </div>
+          </div>
+
           <UploadDropzone
             file={imageFile}
             previewUrl={imagePreviewUrl}
@@ -246,6 +283,22 @@ export default function AnalyzePage() {
             }}
           />
 
+          {/* Section 2: Optional repeatable damage close-up photos */}
+          <div className="mt-5">
+            <DamageDetailPhotosInput
+              hasFullPhoto={Boolean(imageFile)}
+              photos={damagePhotos}
+              disabled={isAnalyzing}
+              onAddPhotos={handleAddDamagePhotos}
+              onRemovePhoto={removeDamagePhoto}
+              onClearAll={clearDamagePhotos}
+              onError={(msg) => {
+                setErrorMessage(msg);
+                setModelUnavailableNotice(null);
+              }}
+            />
+          </div>
+
           {/* Photo guidance */}
           <div className="mt-5 grid gap-2 rounded-xl bg-offwhite/70 p-4 text-xs text-muted sm:grid-cols-3">
             <p>
@@ -257,8 +310,8 @@ export default function AnalyzePage() {
               photo
             </p>
             <p>
-              <strong className="text-charcoal">Scope:</strong> One garment per
-              submission
+              <strong className="text-charcoal">Photos:</strong> 1 full-size
+              (required) + up to 10 close-ups (optional)
             </p>
           </div>
 
@@ -295,7 +348,11 @@ export default function AnalyzePage() {
                     Image Validated — AI Classification Model Not Available Yet
                   </h2>
                   <p className="mt-1.5 text-sm leading-relaxed text-charcoal/85">
-                    Your uploaded clothing photo passed server validation, and{" "}
+                    Your uploaded clothing{" "}
+                    {damagePhotos.length > 0
+                      ? `photos (1 full-size + ${damagePhotos.length} damage close-up${damagePhotos.length > 1 ? "s" : ""})`
+                      : "photo"}{" "}
+                    passed server validation, and{" "}
                     <strong>ReWear AI accepts your item for assessment</strong>.
                     However, the trained classification model is not connected
                     yet, so no condition label, confidence score, or probability
@@ -329,8 +386,9 @@ export default function AnalyzePage() {
           {/* Action button */}
           <div className="mt-6 flex flex-col-reverse items-stretch justify-between gap-3 sm:flex-row sm:items-center">
             <p className="text-xs text-muted">
-              Your photo is sent directly to the FastAPI backend for validation
-              and model inference.
+              {damagePhotos.length > 0
+                ? `Sending 1 full-size photo + ${damagePhotos.length} damage close-up${damagePhotos.length > 1 ? "s" : ""} for combined AI assessment.`
+                : "Your full-size photo is sent directly to the FastAPI backend for validation and model inference."}
             </p>
             <button
               type="button"
@@ -349,7 +407,9 @@ export default function AnalyzePage() {
               ) : (
                 <>
                   <Sparkles className="h-4 w-4" aria-hidden="true" />
-                  Analyze Clothing
+                  {damagePhotos.length > 0
+                    ? `Analyze (${1 + damagePhotos.length} Photos)`
+                    : "Analyze Clothing"}
                 </>
               )}
             </button>

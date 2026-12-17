@@ -33,8 +33,9 @@ function prefixStream(stream, label, target) {
   });
 }
 
-console.log("Starting ReWear AI (Backend :8000 + Frontend :5175)...");
-console.log("Press Ctrl+C to stop both servers.\n");
+console.log("Starting ReWear AI (Frontend + Backend unified at http://localhost:5175)...");
+console.log("API & docs are proxied automatically at http://localhost:5175/api and http://localhost:5175/docs");
+console.log("Press Ctrl+C to stop.\n");
 
 const backend = spawn(backendCmd, backendArgs, {
   cwd: backendDir,

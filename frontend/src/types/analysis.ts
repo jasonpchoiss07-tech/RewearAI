@@ -21,6 +21,15 @@ export interface Probabilities {
   SEVERE_DAMAGE: number;
 }
 
+export interface PhotoAssessment {
+  role: "full" | "damage_detail";
+  index: number;
+  filename: string | null;
+  condition: Condition;
+  confidence: number;
+  probabilities: Probabilities;
+}
+
 /** Structured response from POST /api/analyze — mirrors the backend schema. */
 export interface AnalysisResult {
   condition: Condition;
@@ -34,6 +43,9 @@ export interface AnalysisResult {
   description: string;
   acceptance_message: string;
   is_uncertain: boolean;
+  photos_analyzed?: number;
+  damage_photos_count?: number;
+  photo_assessments?: PhotoAssessment[];
 }
 
 export interface ModelInfo {

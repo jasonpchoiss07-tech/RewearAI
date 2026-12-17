@@ -341,6 +341,37 @@ export default function StaffVerificationPage() {
                             </div>
                           </div>
 
+                          {item.damage_signed_urls &&
+                            item.damage_signed_urls.length > 0 && (
+                              <div className="mt-3 rounded-xl border border-charcoal/10 bg-white/80 p-2.5">
+                                <p className="text-[11px] font-semibold text-charcoal">
+                                  Damage Close-Up Photos (
+                                  {item.damage_signed_urls.length})
+                                </p>
+                                <div className="mt-1.5 flex gap-2 overflow-x-auto">
+                                  {item.damage_signed_urls.map((url, idx) => (
+                                    <a
+                                      key={url}
+                                      href={url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      title={`Inspect damage close-up #${idx + 1}`}
+                                      className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-charcoal/15 bg-charcoal/5"
+                                    >
+                                      <img
+                                        src={url}
+                                        alt={`Damage close-up #${idx + 1}`}
+                                        className="h-full w-full object-cover"
+                                      />
+                                      <span className="absolute left-1 top-1 rounded bg-charcoal/80 px-1 text-[9px] font-bold text-white">
+                                        #{idx + 1}
+                                      </span>
+                                    </a>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
                           {/* Inspection controls */}
                           <div className="mt-4 space-y-2.5 border-t border-charcoal/10 pt-3">
                             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

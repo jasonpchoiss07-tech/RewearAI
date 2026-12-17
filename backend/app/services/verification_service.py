@@ -48,6 +48,32 @@ class VerificationService:
             pass
         return False, "user"
 
+    @staticmethod
+    def _extract_damage_paths(item: dict[str, Any]) -> list[str]:
+        raw = item.get("damage_image_paths")
+        if not isinstance(raw, list):
+            return []
+        return [str(p) for p in raw if isinstance(p, str) and p.strip()]
+
+    @classmethod
+    def _collect_all_image_paths(cls, items: list[dict[str, Any]]) -> list[str]:
+        paths: list[str] = []
+        for item in items:
+            if item.get("image_path"):
+                paths.append(item["image_path"])
+            paths.extend(cls._extract_damage_paths(item))
+        return paths
+
+    @classmethod
+    def _attach_signed_urls(
+        cls, items: list[dict[str, Any]], signed: dict[str, str]
+    ) -> None:
+        for item in items:
+            item["signed_url"] = signed.get(item.get("image_path", ""))
+            d_paths = cls._extract_damage_paths(item)
+            item["damage_image_paths"] = d_paths
+            item["damage_signed_urls"] = [signed[p] for p in d_paths if p in signed]
+
     async def _sign_storage_paths(
         self, paths: list[str], headers: dict[str, str]
     ) -> dict[str, str]:
@@ -195,11 +221,11 @@ class VerificationService:
             raise ReWearError("Could not reach Supabase to submit clothing items.") from exc
 
         signed = await self._sign_storage_paths(
-            [i.get("image_path", "") for i in updated_items],
+            self._collect_all_image_paths(updated_items),
             self._supabase._user_headers(user.access_token),
         )
+        self._attach_signed_urls(updated_items, signed)
         for item in updated_items:
-            item["signed_url"] = signed.get(item.get("image_path", ""))
             item["audit_records"] = []
 
         submission["items"] = updated_items
@@ -258,11 +284,11 @@ class VerificationService:
             audits_by_item.setdefault(rec["clothing_item_id"], []).append(rec)
 
         signed = await self._sign_storage_paths(
-            [i.get("image_path", "") for i in items], headers
+            self._collect_all_image_paths(items), headers
         )
+        self._attach_signed_urls(items, signed)
         items_by_sub: dict[str, list[dict[str, Any]]] = {}
         for item in items:
-            item["signed_url"] = signed.get(item.get("image_path", ""))
             item["audit_records"] = audits_by_item.get(item["id"], [])
             sub_id = item.get("submission_id")
             if sub_id:
@@ -345,11 +371,11 @@ class VerificationService:
             audits_by_item.setdefault(rec["clothing_item_id"], []).append(rec)
 
         signed = await self._sign_storage_paths(
-            [i.get("image_path", "") for i in items], admin_headers
+            self._collect_all_image_paths(items), admin_headers
         )
+        self._attach_signed_urls(items, signed)
         items_by_sub: dict[str, list[dict[str, Any]]] = {}
         for item in items:
-            item["signed_url"] = signed.get(item.get("image_path", ""))
             item["audit_records"] = audits_by_item.get(item["id"], [])
             sub_id = item.get("submission_id")
             if sub_id:

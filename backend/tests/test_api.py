@@ -8,9 +8,10 @@ from PIL import Image
 import pytest
 
 from app.constants import Category, Condition, ModelStatus
+from app.dependencies import ai_service_dep
 from app.main import app
 from app.schemas.pickup import PickupInformation
-from app.services.recommendation_service import recommend
+from app.services.recommendation_service import recommend, recommend_multi
 
 client = TestClient(app)
 
@@ -171,3 +172,163 @@ def test_pickup_information_schema_validation() -> None:
     )
     assert valid.full_name == "Nadia Pratama"
     assert valid.whatsapp == "+6281234567890"
+
+
+def test_analyze_requires_full_photo_even_when_damage_photos_provided() -> None:
+    detail = _make_image_bytes("JPEG")
+    res = client.post(
+        "/api/analyze",
+        files=[("damage_files", ("hole1.jpg", detail, "image/jpeg"))],
+    )
+    assert res.status_code == 422
+
+
+def test_analyze_accepts_full_plus_multiple_damage_photos_honest_503() -> None:
+    full_img = _make_image_bytes("JPEG")
+    hole_img = _make_image_bytes("PNG")
+    stain_img = _make_image_bytes("WEBP")
+    res = client.post(
+        "/api/analyze",
+        files=[
+            ("file", ("shirt_full.jpg", full_img, "image/jpeg")),
+            ("damage_files", ("hole_closeup.png", hole_img, "image/png")),
+            ("damage_files", ("stain_closeup.webp", stain_img, "image/webp")),
+        ],
+    )
+    assert res.status_code == 503
+    assert res.json()["error"]["code"] == "model_unavailable"
+
+
+def test_analyze_rejects_corrupted_damage_photo_with_index() -> None:
+    full_img = _make_image_bytes("JPEG")
+    ok_detail = _make_image_bytes("PNG")
+    res = client.post(
+        "/api/analyze",
+        files=[
+            ("file", ("shirt_full.jpg", full_img, "image/jpeg")),
+            ("damage_files", ("hole1.png", ok_detail, "image/png")),
+            ("damage_files", ("broken.jpg", b"not-a-valid-image", "image/jpeg")),
+        ],
+    )
+    assert res.status_code == 422
+    body = res.json()["error"]
+    assert body["code"] == "invalid_image"
+    assert "damage close-up photo #2" in body["message"].lower()
+
+
+def test_analyze_rejects_excessive_damage_photos() -> None:
+    full_img = _make_image_bytes("JPEG")
+    detail = _make_image_bytes("JPEG")
+    files = [("file", ("shirt_full.jpg", full_img, "image/jpeg"))]
+    for i in range(11):
+        files.append(("damage_files", (f"detail_{i}.jpg", detail, "image/jpeg")))
+
+    res = client.post("/api/analyze", files=files)
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "too_many_files"
+
+
+def test_analyze_multi_photo_with_stubbed_model() -> None:
+    class StubAIService:
+        def predict_batch(self, images):
+            assert len(images) == 3
+            return [
+                {
+                    "raw_condition": Condition.GOOD,
+                    "confidence": 0.88,
+                    "probabilities": {
+                        "GOOD": 0.88,
+                        "MINOR_DAMAGE": 0.09,
+                        "SEVERE_DAMAGE": 0.03,
+                    },
+                    "model_version": "stub-v1",
+                },
+                {
+                    "raw_condition": Condition.MINOR_DAMAGE,
+                    "confidence": 0.81,
+                    "probabilities": {
+                        "GOOD": 0.12,
+                        "MINOR_DAMAGE": 0.81,
+                        "SEVERE_DAMAGE": 0.07,
+                    },
+                    "model_version": "stub-v1",
+                },
+                {
+                    "raw_condition": Condition.SEVERE_DAMAGE,
+                    "confidence": 0.86,
+                    "probabilities": {
+                        "GOOD": 0.04,
+                        "MINOR_DAMAGE": 0.10,
+                        "SEVERE_DAMAGE": 0.86,
+                    },
+                    "model_version": "stub-v1",
+                },
+            ]
+
+    app.dependency_overrides[ai_service_dep] = lambda: StubAIService()
+    try:
+        full_img = _make_image_bytes("JPEG")
+        d1 = _make_image_bytes("PNG")
+        d2 = _make_image_bytes("WEBP")
+        res = client.post(
+            "/api/analyze",
+            files=[
+                ("file", ("shirt_full.jpg", full_img, "image/jpeg")),
+                ("damage_files", ("small_stain.png", d1, "image/png")),
+                ("damage_files", ("big_rip.webp", d2, "image/webp")),
+            ],
+        )
+    finally:
+        app.dependency_overrides.pop(ai_service_dep, None)
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["condition"] == "SEVERE_DAMAGE"
+    assert body["recommendation"] == "RECYCLE"
+    assert body["photos_analyzed"] == 3
+    assert body["damage_photos_count"] == 2
+    assert len(body["photo_assessments"]) == 3
+    assert body["photo_assessments"][0]["role"] == "full"
+    assert body["photo_assessments"][1]["role"] == "damage_detail"
+    assert body["photo_assessments"][2]["condition"] == "SEVERE_DAMAGE"
+
+
+def test_recommend_multi_severity_fusion_rules() -> None:
+    good_pred = {
+        "raw_condition": Condition.GOOD,
+        "confidence": 0.90,
+        "probabilities": {"GOOD": 0.90, "MINOR_DAMAGE": 0.07, "SEVERE_DAMAGE": 0.03},
+    }
+    minor_pred = {
+        "raw_condition": Condition.MINOR_DAMAGE,
+        "confidence": 0.78,
+        "probabilities": {"GOOD": 0.12, "MINOR_DAMAGE": 0.78, "SEVERE_DAMAGE": 0.10},
+    }
+    split_damage_pred = {
+        "raw_condition": Condition.MINOR_DAMAGE,
+        "confidence": 0.48,
+        "probabilities": {"GOOD": 0.10, "MINOR_DAMAGE": 0.48, "SEVERE_DAMAGE": 0.42},
+    }
+
+    # 1. Full GOOD + close-up MINOR_DAMAGE -> REPAIR
+    r1 = recommend_multi(good_pred, [minor_pred], 0.55, "test-v1")
+    assert r1.condition == Condition.MINOR_DAMAGE
+    assert r1.recommendation == Category.REPAIR
+    assert r1.photos_analyzed == 2
+    assert r1.damage_photos_count == 1
+
+    # 2. Full MINOR_DAMAGE + close-up GOOD -> stays REPAIR (damage not erased)
+    r2 = recommend_multi(minor_pred, [good_pred], 0.55, "test-v1")
+    assert r2.condition == Condition.MINOR_DAMAGE
+    assert r2.recommendation == Category.REPAIR
+
+    # 3. Full GOOD + close-up GOOD -> DONATE
+    r3 = recommend_multi(good_pred, [good_pred], 0.55, "test-v1")
+    assert r3.condition == Condition.GOOD
+    assert r3.recommendation == Category.DONATE
+
+    # 4. Full GOOD + close-up strongly damaged but split MINOR/SEVERE -> NEEDS_MANUAL_REVIEW
+    r4 = recommend_multi(good_pred, [split_damage_pred], 0.55, "test-v1")
+    assert r4.condition == Condition.UNCERTAIN
+    assert r4.recommendation == Category.NEEDS_MANUAL_REVIEW
+    assert r4.is_uncertain is True

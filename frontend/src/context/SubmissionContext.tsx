@@ -4,13 +4,19 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
+import {
+  MAX_DAMAGE_DETAIL_PHOTOS,
+  type DamagePhotoItem,
+} from "../components/DamageDetailPhotosInput";
 import type { AnalysisResult } from "../types/analysis";
 import {
   emptyPickupInformation,
   type PickupInformation,
 } from "../types/pickup";
+import type { PreparedScanImage } from "../utils/imageInput";
 
 const PICKUP_STORAGE_KEY = "rewear_ai_pickup_info_v1";
 
@@ -21,6 +27,10 @@ interface SubmissionContextValue {
   imageFile: File | null;
   imagePreviewUrl: string | null;
   setImageFile: (file: File | null) => void;
+  damagePhotos: DamagePhotoItem[];
+  addDamagePhotos: (preparedList: PreparedScanImage[]) => void;
+  removeDamagePhoto: (id: string) => void;
+  clearDamagePhotos: () => void;
   analysisResult: AnalysisResult | null;
   setAnalysisResult: (result: AnalysisResult | null) => void;
   /**
@@ -64,6 +74,10 @@ export function SubmissionProvider({
   );
   const [imageFile, setImageFileState] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const [damagePhotos, setDamagePhotos] = useState<DamagePhotoItem[]>([]);
+  const damagePhotosRef = useRef<DamagePhotoItem[]>([]);
+  damagePhotosRef.current = damagePhotos;
+
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(
     null,
   );
@@ -90,15 +104,62 @@ export function SubmissionProvider({
     });
   }, []);
 
+  const addDamagePhotos = useCallback((preparedList: PreparedScanImage[]) => {
+    if (preparedList.length === 0) return;
+    setAnalysisResult(null);
+    setModelUnavailableNotice(null);
+    setDamagePhotos((prev) => {
+      const remaining = MAX_DAMAGE_DETAIL_PHOTOS - prev.length;
+      if (remaining <= 0) return prev;
+      const existingHashes = new Set(prev.map((p) => p.sha256));
+      const nextItems: DamagePhotoItem[] = [];
+      for (const prepared of preparedList) {
+        if (nextItems.length >= remaining) break;
+        if (existingHashes.has(prepared.sha256)) continue;
+        existingHashes.add(prepared.sha256);
+        nextItems.push({
+          id: `${prepared.sha256.slice(0, 12)}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          file: prepared.file,
+          previewUrl: URL.createObjectURL(prepared.file),
+          sha256: prepared.sha256,
+          convertedFromHeic: prepared.convertedFromHeic,
+        });
+      }
+      return nextItems.length > 0 ? [...prev, ...nextItems] : prev;
+    });
+  }, []);
+
+  const removeDamagePhoto = useCallback((id: string) => {
+    setAnalysisResult(null);
+    setModelUnavailableNotice(null);
+    setDamagePhotos((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((p) => p.id !== id);
+    });
+  }, []);
+
+  const clearDamagePhotos = useCallback(() => {
+    setAnalysisResult(null);
+    setModelUnavailableNotice(null);
+    setDamagePhotos((prev) => {
+      for (const item of prev) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+      return [];
+    });
+  }, []);
+
   const clearImage = useCallback(() => {
     setImageFile(null);
   }, [setImageFile]);
 
   const resetSubmission = useCallback(() => {
     setImageFile(null);
+    clearDamagePhotos();
     setAnalysisResult(null);
     setModelUnavailableNotice(null);
-  }, [setImageFile]);
+  }, [setImageFile, clearDamagePhotos]);
 
   useEffect(() => {
     return () => {
@@ -107,6 +168,14 @@ export function SubmissionProvider({
       }
     };
   }, [imagePreviewUrl]);
+
+  useEffect(() => {
+    return () => {
+      for (const item of damagePhotosRef.current) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+    };
+  }, []);
 
   const hasPickupInfo = useMemo(() => {
     return (
@@ -125,6 +194,10 @@ export function SubmissionProvider({
       imageFile,
       imagePreviewUrl,
       setImageFile,
+      damagePhotos,
+      addDamagePhotos,
+      removeDamagePhoto,
+      clearDamagePhotos,
       analysisResult,
       setAnalysisResult,
       modelUnavailableNotice,
@@ -139,6 +212,10 @@ export function SubmissionProvider({
       imageFile,
       imagePreviewUrl,
       setImageFile,
+      damagePhotos,
+      addDamagePhotos,
+      removeDamagePhoto,
+      clearDamagePhotos,
       analysisResult,
       modelUnavailableNotice,
       clearImage,
